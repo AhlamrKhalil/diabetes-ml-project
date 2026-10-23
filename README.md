@@ -10,7 +10,8 @@ Educational machine learning project for diabetes risk classification using the 
 |-------|--------|-------------|
 | Baseline | Done | Original Tkinter app preserved in `legacy/` |
 | Phase 1 — ML foundation | Done | Full dataset, preprocessing pipeline, model comparison, evaluation, persistence |
-| Phase 2 — API / web / cloud | Planned | FastAPI, Docker, deployment (not yet implemented) |
+| Phase 2 — Streamlit web UI | Done | Guided form calling the saved ML pipeline |
+| Phase 3 — API / cloud | Planned | FastAPI, Docker, deployment (not yet implemented) |
 
 ## Repository structure
 
@@ -28,6 +29,7 @@ src/ml/
   predict.py            Load artifact and predict
 train_model.py          Run training from project root
 tests/                  pytest suite for ML pipeline
+streamlit_app/          Phase 2 Streamlit web UI
 models/                 Generated model artifacts (gitignored)
 ```
 
@@ -59,6 +61,17 @@ This will:
 ```bash
 pytest
 ```
+
+## Run Streamlit app (Phase 2)
+
+```bash
+py -m pip install -r requirements.txt
+py -m streamlit run streamlit_app/app.py
+```
+
+Opens as **Diabetes Risk Prediction** at `http://localhost:8501`. The app uses `predict_patient_with_details()` from `src/ml/predict.py`, preserving feature order and zero-as-missing preprocessing.
+
+The trained file `models/diabetes_pipeline.joblib` is gitignored. If it is missing (for example on Streamlit Community Cloud), the app trains once with the existing `train_and_save()` pipeline and then continues. Optional local shortcut: `py train_model.py`.
 
 ## Run legacy Tkinter app
 
