@@ -33,13 +33,13 @@ FIELD_LABELS = {
 
 FIELD_HINTS = {
     "Pregnancies": "Use 0 if there have been no pregnancies.",
-    "Glucose": "Enter the glucose reading in mg/dL. Use 0 if it was not recorded.",
-    "BloodPressure": "Enter diastolic pressure in mm Hg. Use 0 if it was not recorded.",
-    "SkinThickness": "Enter the measurement in millimetres. Use 0 if it was not recorded.",
-    "Insulin": "Enter the insulin value in mu U/mL. Use 0 if it was not recorded.",
-    "BMI": "Enter BMI in kg/m². Use 0 if it was not recorded.",
+    "Glucose": "Use 0 if this was not recorded.",
+    "BloodPressure": "Use 0 if this was not recorded.",
+    "SkinThickness": "Use 0 if this was not recorded.",
+    "Insulin": "Use 0 if this was not recorded.",
+    "BMI": "Use 0 if this was not recorded.",
     "DiabetesPedigreeFunction": "A family-history score from the original dataset.",
-    "Age": "Age in years. The training data starts at 21.",
+    "Age": "The training data starts at 21.",
 }
 
 WIZARD_STEPS = [
@@ -55,8 +55,19 @@ WIZARD_STEPS = [
     },
     {
         "title": "Review and predict",
-        "description": "Check the values below, then run the model.",
+        "description": "Check the values below, then run the saved model.",
         "fields": [],
+    },
+]
+
+REVIEW_GROUPS = [
+    {
+        "title": "Background",
+        "fields": ["Pregnancies", "Age", "DiabetesPedigreeFunction"],
+    },
+    {
+        "title": "Measurements",
+        "fields": ["Glucose", "BloodPressure", "SkinThickness", "Insulin", "BMI"],
     },
 ]
 

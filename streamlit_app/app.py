@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from html import escape
 from pathlib import Path
 
 import streamlit as st
@@ -13,19 +14,38 @@ from streamlit_app.validation import (
     FIELD_HINTS,
     FIELD_LABELS,
     FIELD_RULES,
+    REVIEW_GROUPS,
     WIZARD_STEPS,
     validate_all_fields,
     validate_field,
 )
-
-APP_DIR = Path(__file__).resolve().parent
-HERO_PHOTO = APP_DIR / "assets" / "hero.jpg"
 
 DISCLAIMER = (
     "Educational demonstration only — not a medical diagnosis or personal health advice."
 )
 
 STEP_NAV_LABELS = ("Background", "Measurements", "Review")
+RESULT_NAV_LABELS = ("Background", "Measurements", "Result")
+
+STEP_COPY = {
+    1: (
+        "Background",
+        "Age, pregnancies, and the family-history score.",
+    ),
+    2: (
+        "Measurements",
+        "The clinical measurements used by the saved model.",
+    ),
+    3: (
+        "Review",
+        "Check the information below before running the saved model.",
+    ),
+}
+
+GROUP_TITLES = {
+    "Background": "Background",
+    "Measurements": "Clinical measurements",
+}
 
 
 def init_session_state() -> None:
@@ -41,13 +61,26 @@ def init_session_state() -> None:
             st.session_state[key] = value
 
 
-def render_disclaimer() -> None:
-    st.markdown(f'<p class="disclaimer">{DISCLAIMER}</p>', unsafe_allow_html=True)
+def show(body: str) -> None:
+    st.html(body)
 
 
-def render_step_nav(current_step: int) -> None:
+def glyph(kind: str) -> str:
+    return f'<span class="glyph glyph-{kind}" aria-hidden="true"></span>'
+
+
+def brand_html() -> str:
+    return """
+    <div class="brand">
+      <span class="mark" aria-hidden="true"><i></i><i></i><i></i></span>
+      <p class="brand-name">Diabetes risk prediction</p>
+    </div>
+    """
+
+
+def render_step_nav(current_step: int, labels: tuple[str, ...] = STEP_NAV_LABELS) -> None:
     parts = []
-    for index, name in enumerate(STEP_NAV_LABELS, start=1):
+    for index, name in enumerate(labels, start=1):
         if index == current_step:
             state = "active"
         elif index < current_step:
@@ -57,37 +90,28 @@ def render_step_nav(current_step: int) -> None:
         parts.append(
             f'<div class="step-nav-item {state}">'
             f'<span class="step-num">{index}</span>'
-            f'<span class="step-name">{name}</span>'
+            f'<span class="step-name">{escape(name)}</span>'
             f"</div>"
         )
-    st.markdown(f'<div class="step-nav">{"".join(parts)}</div>', unsafe_allow_html=True)
+    show(f'<nav class="step-nav" aria-label="Progress">{"".join(parts)}</nav>')
 
 
-def render_hero_image() -> None:
-    st.markdown('<div class="hero-photo-wrap">', unsafe_allow_html=True)
-    if HERO_PHOTO.exists():
-        st.image(str(HERO_PHOTO), use_container_width=True)
-    else:
-        st.markdown('<div class="hero-frame" aria-hidden="true"></div>', unsafe_allow_html=True)
-    st.markdown("</div>", unsafe_allow_html=True)
+def pipeline_label(model_name: str | None) -> str:
+    if not model_name or model_name == "unknown":
+        return "Saved pipeline"
+    return model_name.replace("_", " ").title()
 
 
-def probability_ring_html(probability: float) -> str:
-    pct = max(0.0, min(100.0, probability * 100.0))
-    return f"""
-    <div class="probability-ring" style="
-      background: radial-gradient(circle at center, #FAFAF8 58%, transparent 59%),
-                  conic-gradient(#829B87 {pct}%, #E4E9E2 {pct}% 100%);
-    ">
-      {pct:.0f}%
-    </div>
-    """
-
-
-def outcome_label(prediction: int) -> str:
+def predicted_class_title(prediction: int) -> str:
     if prediction == 1:
-        return "The model’s predicted class is positive (diabetes in the training labels)."
-    return "The model’s predicted class is negative (no diabetes in the training labels)."
+        return "Diabetes"
+    return "No diabetes"
+
+
+def predicted_class_detail(prediction: int) -> str:
+    if prediction == 1:
+        return "The model predicted the positive class based on the values entered."
+    return "The model predicted the negative class based on the values entered."
 
 
 def default_for_field(name: str):
@@ -104,27 +128,86 @@ def default_for_field(name: str):
     return defaults[name]
 
 
+def format_review_value(name: str, value) -> str:
+    unit = FIELD_RULES[name]["unit"]
+    if value is None:
+        return f"— {unit}"
+    if FIELD_RULES[name]["integer"]:
+        display = str(int(value))
+    else:
+        display = f"{float(value):.2f}".rstrip("0").rstrip(".")
+    return f"{display} {unit}"
+
+
 def render_landing() -> None:
-    copy_col, image_col = st.columns([1.2, 0.9], gap="large")
+    show(
+        f"""
+        <section class="hero">
+          <div class="hero-head">
+            <div>
+              {brand_html()}
+              <h1 class="page-title page-title-lg">Diabetes Risk Prediction</h1>
+              <p class="lede">
+                This app uses a saved machine learning model to make a prediction based on the information entered by the user.
+              </p>
+            </div>
+            <div class="node-field" aria-hidden="true">
+              <span class="node-orbit"></span>
+              <span class="node-rail"></span>
+              <span class="node node-a"></span>
+              <span class="node node-b"></span>
+              <span class="node node-c"></span>
+              <span class="node node-d"></span>
+            </div>
+          </div>
+          <div class="flow" aria-label="How a prediction is made">
+            <div class="flow-item">
+              {glyph("data")}
+              <div>
+                <p class="flow-label">Patient data</p>
+                <p class="flow-note">Enter the required information.</p>
+              </div>
+            </div>
+            <span class="flow-arrow" aria-hidden="true"></span>
+            <div class="flow-item">
+              {glyph("prep")}
+              <div>
+                <p class="flow-label">Preparation</p>
+                <p class="flow-note">The data is prepared in the same way as the training data.</p>
+              </div>
+            </div>
+            <span class="flow-arrow" aria-hidden="true"></span>
+            <div class="flow-item">
+              {glyph("model")}
+              <div>
+                <p class="flow-label">ML model</p>
+                <p class="flow-note">The saved model processes the values.</p>
+              </div>
+            </div>
+            <span class="flow-arrow" aria-hidden="true"></span>
+            <div class="flow-item">
+              {glyph("pred")}
+              <div>
+                <p class="flow-label">Prediction</p>
+                <p class="flow-note">The app shows the predicted class and probability.</p>
+              </div>
+            </div>
+          </div>
+        </section>
+        <section class="does">
+          <p class="kicker">What this app does</p>
+          <p class="lede">It takes the entered measurements, prepares them for the model, and returns a prediction using the trained pipeline.</p>
+        </section>
+        """
+    )
+    if st.button("Get started", type="primary", key="get_started"):
+        st.session_state.screen = "wizard"
+        st.session_state.wizard_step = 1
+        st.rerun()
+    show(f'<p class="disclaimer-band">{escape(DISCLAIMER)}</p>')
 
-    with copy_col:
-        st.title("Diabetes Risk Prediction")
-        st.write(
-            "Explore how a machine learning model uses health measurements to make predictions."
-        )
-        render_disclaimer()
-        st.markdown('<div class="cta-wrap">', unsafe_allow_html=True)
-        if st.button("Get started", type="primary"):
-            st.session_state.screen = "wizard"
-            st.session_state.wizard_step = 1
-            st.rerun()
-        st.markdown("</div>", unsafe_allow_html=True)
 
-    with image_col:
-        render_hero_image()
-
-
-def render_field_input(name: str) -> None:
+def render_field_input(name: str, show_hint: bool = True) -> None:
     rules = FIELD_RULES[name]
     label = f"{FIELD_LABELS[name]} ({rules['unit']})"
     current = st.session_state.form_values.get(name)
@@ -152,76 +235,129 @@ def render_field_input(name: str) -> None:
         )
         st.session_state.form_values[name] = float(value)
 
-    st.markdown(f'<p class="field-hint">{FIELD_HINTS[name]}</p>', unsafe_allow_html=True)
+    if show_hint:
+        show(f'<p class="field-hint">{escape(FIELD_HINTS[name])}</p>')
+
+
+def render_field_grid(field_names: list[str]) -> None:
+    if len(field_names) == 3:
+        left, right = st.columns(2, gap="medium")
+        with left:
+            render_field_input(field_names[0])
+        with right:
+            render_field_input(field_names[1])
+        render_field_input(field_names[2])
+        return
+
+    left, right = st.columns(2, gap="medium")
+    for index, name in enumerate(field_names):
+        with left if index % 2 == 0 else right:
+            render_field_input(name, show_hint=False)
+    with right:
+        show(
+            """
+            <div class="inline-note">
+              <p>Use 0 if a measurement was not recorded.</p>
+            </div>
+            """
+        )
 
 
 def render_nav_buttons(step_index: int, can_continue: bool, continue_label: str) -> None:
-    col_back, col_next = st.columns(2)
+    col_back, col_next = st.columns([1, 1.35], gap="small")
     with col_back:
-        if st.button("Back", use_container_width=True, key=f"back_{step_index}"):
+        if st.button("Back", type="secondary", width="stretch", key=f"back_{step_index}"):
             if step_index == 1:
                 st.session_state.screen = "landing"
             else:
                 st.session_state.wizard_step -= 1
             st.rerun()
     with col_next:
-        if st.button(continue_label, type="primary", use_container_width=True, key=f"next_{step_index}"):
+        if st.button(
+            continue_label,
+            type="primary",
+            width="stretch",
+            key=f"next_{step_index}",
+        ):
             if can_continue:
                 st.session_state.wizard_step += 1
                 st.rerun()
 
 
+def render_review_card() -> None:
+    groups_html = []
+    for group in REVIEW_GROUPS:
+        title = GROUP_TITLES.get(group["title"], group["title"])
+        icon = "data" if group["title"] == "Background" else "prep"
+        rows = []
+        for name in group["fields"]:
+            value = st.session_state.form_values.get(name)
+            rows.append(
+                "<div class='review-row'>"
+                f"<span class='review-label'>{escape(FIELD_LABELS[name])}</span>"
+                f"<span class='review-value'>{escape(format_review_value(name, value))}</span>"
+                "</div>"
+            )
+        groups_html.append(
+            "<div class='summary-col'>"
+            f"<p class='summary-title'>{glyph(icon)}{escape(title)}</p>"
+            f"{''.join(rows)}"
+            "</div>"
+        )
+    show(f"<div class='summary'>{''.join(groups_html)}</div>")
+
+
 def render_wizard() -> None:
     step_index = st.session_state.wizard_step
     step = WIZARD_STEPS[step_index - 1]
+    title, description = STEP_COPY[step_index]
 
+    show(brand_html())
     render_step_nav(step_index)
-    st.subheader(step["title"])
-    st.write(step["description"])
+    show(
+        f"""
+        <h2 class="page-title page-title-md">{escape(title)}</h2>
+        <p class="page-lead">{escape(description)}</p>
+        """
+    )
 
     if step_index in (1, 2):
-        for field_name in step["fields"]:
-            render_field_input(field_name)
+        with st.container(border=True, key="entry_panel"):
+            render_field_grid(step["fields"])
 
         errors = [
             validate_field(name, st.session_state.form_values.get(name))
             for name in step["fields"]
         ]
-        errors = [e for e in errors if e]
+        errors = [error for error in errors if error]
         for error in errors:
             st.error(error)
 
         render_nav_buttons(step_index, can_continue=not errors, continue_label="Continue")
 
     if step_index == 3:
-        for name in FEATURE_COLUMNS:
-            value = st.session_state.form_values.get(name)
-            unit = FIELD_RULES[name]["unit"]
-            st.markdown(
-                f'<div class="review-row">'
-                f'<span class="review-label">{FIELD_LABELS[name]}</span>'
-                f"<span>{value} {unit}</span></div>",
-                unsafe_allow_html=True,
-            )
+        render_review_card()
 
         review_errors = validate_all_fields(st.session_state.form_values)
         for error in review_errors:
             st.error(error)
 
-        col_back, col_predict = st.columns(2)
+        col_back, col_predict = st.columns([1, 1.35], gap="small")
         with col_back:
-            if st.button("Back", use_container_width=True, key="back_review"):
+            if st.button("Back", type="secondary", width="stretch", key="back_review"):
                 st.session_state.wizard_step = 2
                 st.rerun()
         with col_predict:
-            if st.button("Run prediction", type="primary", use_container_width=True, key="predict"):
+            if st.button("Run prediction", type="primary", width="stretch", key="predict"):
                 if review_errors:
                     st.session_state.last_error = review_errors[0]
                 else:
                     try:
                         model_missing = not Path(DEFAULT_MODEL_PATH).exists()
                         if model_missing:
-                            with st.spinner("Preparing the model. This can take a moment the first time."):
+                            with st.spinner(
+                                "Preparing the model. This can take a moment the first time."
+                            ):
                                 result = predict_patient_with_details(
                                     st.session_state.form_values
                                 )
@@ -243,7 +379,7 @@ def render_wizard() -> None:
     if st.session_state.last_error and st.session_state.screen == "wizard":
         st.warning(st.session_state.last_error)
 
-    render_disclaimer()
+    show(f'<p class="disclaimer-band">{escape(DISCLAIMER)}</p>')
 
 
 def render_result() -> None:
@@ -253,33 +389,70 @@ def render_result() -> None:
         st.rerun()
         return
 
-    render_step_nav(3)
-    st.subheader("Your result")
-
+    prediction = result["prediction"]
     probability = result.get("positive_class_probability")
-    if probability is not None:
-        st.markdown(probability_ring_html(probability), unsafe_allow_html=True)
-        st.write(
-            "This circle shows the model-estimated probability of the positive class "
-            "(Outcome = 1). It is not a clinically validated personal risk percentage."
-        )
+    tone = "tone-positive" if prediction == 1 else "tone-negative"
+    if prediction == 1:
+        ring_color, track_color, hole_color = "#C4A484", "#F0E4D8", "#FBF6F2"
     else:
+        ring_color, track_color, hole_color = "#6F8F86", "#E3EBE4", "#F8FBF9"
+
+    if probability is None:
+        ring_html = "<p class='meter-label'>Probability not available</p>"
+        probability_text = "Not available"
+    else:
+        pct = max(0.0, min(100.0, probability * 100.0))
+        ring_html = (
+            f"<div class='probability-ring' style=\""
+            f"background: radial-gradient(circle at center, {hole_color} 58%, transparent 59%), "
+            f"conic-gradient({ring_color} {pct:.4f}%, {track_color} {pct:.4f}% 100%);\">"
+            f"{pct:.0f}%</div>"
+            "<p class='meter-label'>Estimated probability</p>"
+            "<p class='meter-note'>This is the probability produced by the model, not a clinical risk score.</p>"
+        )
+        probability_text = f"{pct:.0f}%"
+
+    show(brand_html())
+    render_step_nav(3, RESULT_NAV_LABELS)
+    show(
+        f"""
+        <section class="result-shell {tone}">
+          <div>
+            <p class="kicker">Your result</p>
+            <p class="result-class">{escape(predicted_class_title(prediction))}</p>
+            <p class="result-detail">{escape(predicted_class_detail(prediction))}</p>
+          </div>
+          <div class="result-meter">
+            {ring_html}
+          </div>
+        </section>
+        """
+    )
+    show(
+        f"""
+        <section class="tech">
+          <div class="tech-head">
+            <p class="kicker">Model output</p>
+            <p class="tech-status">Saved pipeline used</p>
+          </div>
+          <div class="tech-grid">
+            <div><span>Predicted class</span><strong>{escape(predicted_class_title(prediction))}</strong></div>
+            <div><span>Estimated probability</span><strong>{escape(probability_text)}</strong></div>
+            <div><span>Model</span><strong>{escape(pipeline_label(result.get("model_name")))}</strong></div>
+          </div>
+        </section>
+        """
+    )
+    if probability is None:
         st.info("This model does not provide class probabilities. Only the predicted class is shown.")
 
-    st.markdown(
-        f'<p class="result-class">{outcome_label(result["prediction"])}</p>',
-        unsafe_allow_html=True,
-    )
-    render_disclaimer()
-
-    st.markdown('<div class="cta-wrap">', unsafe_allow_html=True)
+    show(f'<p class="disclaimer-band">{escape(DISCLAIMER)}</p>')
     if st.button("Start again", type="primary", key="start_over"):
         st.session_state.screen = "landing"
         st.session_state.wizard_step = 1
         st.session_state.last_result = None
         st.session_state.last_error = None
         st.rerun()
-    st.markdown("</div>", unsafe_allow_html=True)
 
 
 def main() -> None:
